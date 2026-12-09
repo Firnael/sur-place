@@ -1,0 +1,14 @@
+## Interface: 16001
+## Title: |cff7fbf3fSur|rPlace
+## Author: Audron
+## Version: 0.3.0
+## Notes: Filters the quest tracker by the zone you are in. /surplace
+## Notes-frFR: Filtre le suivi des quêtes selon la zone où vous êtes. /surplace
+## Category: Quests
+## IconTexture: Interface\AddOns\SurPlace\Media\Logo
+## X-License: MIT
+## SavedVariablesPerCharacter: SurPlaceDB
+
+Zones.lua
+Core.lua
+Menu.lua
