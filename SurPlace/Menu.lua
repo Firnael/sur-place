@@ -104,7 +104,9 @@ SlashCmdList.SURPLACE = function(texte)
         ns.Dire("filtre « " .. PAR_CLE[cle].nom .. " »")
     elseif cle == "" then
         OuvrirMenu()
+    elseif cle == "debug" then
+        ns.BasculerDebug()
     else
-        ns.Dire("/surplace [manuel | ici]")
+        ns.Dire("/surplace [manuel | ici | debug]")
     end
 end

@@ -1,6 +1,6 @@
 --[[ SurPlace — filtres de zone
-     ns.Filtre("ici") rend une fonction (info, enTete) -> booléen qui dit si une quête du journal
-     se fait là où est le joueur, ou nil si on ne sait pas encore où il est. Une quête compte si
+     ns.Filtre("ici") rend une fonction (info, enTete) -> raison (texte) ou false, qui dit si une
+     quête du journal se fait là où est le joueur, ou nil si on ne sait pas encore où il est. Une quête compte si
      elle est rangée sous le nom de la zone dans le journal, ou si un objectif ou son rendu est
      dans la zone. En instance, la zone est l'instance : mêmes règles, avec son nom en en-tête.
 ]]
@@ -37,7 +37,7 @@ local function FiltreJournal(autre)
     end
     if not next(noms) then return nil end
     return function(_, enTete)
-        return enTete ~= nil and noms[enTete.title] == true
+        return enTete ~= nil and noms[enTete.title] == true and "rangée sous la zone"
     end
 end
 
@@ -75,10 +75,10 @@ local function FiltreObjectifs()
     return function(info)
         local id = info.questID
         -- Rendue automatiquement, de n'importe où.
-        if info.isAutoComplete and C_QuestLog.IsComplete(id) then return true end
-        if reperes[id] then return true end
+        if info.isAutoComplete and C_QuestLog.IsComplete(id) then return "à rendre de n'importe où" end
+        if reperes[id] then return "repère sur la carte" end
         -- Carte de l'objectif (ou du rendu), sans les étapes de voyage intermédiaires.
-        return Resoudre(GetQuestUiMapID(id, true)) == zone
+        return Resoudre(GetQuestUiMapID(id, true)) == zone and "carte de l'objectif"
     end
 end
 

@@ -13,6 +13,7 @@
                   en mode manuel (sa présence veut dire « à rendre au joueur »)
        epinglees  quêtes suivies à la main pendant un filtre : gardées même hors zone
        ecartees   quêtes retirées à la main pendant un filtre : plus jamais rajoutées
+       debug      /surplace debug : chaque ajout, retrait et changement d'ordre écrit dans le chat
 ]]
 
 local NOM, ns = ...
@@ -26,9 +27,23 @@ local enMonde = false
 local prevu = false
 local applique             -- quêtes que SurPlace a laissées suivies à son dernier passage
 local auto = {}            -- [questID] = GetTime() d'une quête acceptée ou qui progresse
+local rangementEnPanne = false -- AddQuestWatch n'ajoute pas en fin de liste : on arrête de ranger
+local essais, dernierEssai = 0, 0
+local ajoutEnTete = true   -- AddQuestWatch met la quête en tête de liste (sinon : en fin)
 
 function ns.Dire(texte)
     print("|cff7fbf3fSurPlace|r : " .. texte)
+end
+
+-- Diagnostic (/surplace debug).
+local function Titre(id)
+    local titre = ns.Lisible(C_QuestLog.GetTitleForQuestID(id)) or "?"
+    return titre .. " |cff999999#" .. id .. "|r"
+end
+
+local function Debug(texte, ...)
+    if not (db and db.debug) then return end
+    print(("|cff7fbf3fSurPlace|r |cffff9933%.1f|r "):format(GetTime()) .. texte:format(...))
 end
 
 local function Copie(t)
@@ -63,27 +78,61 @@ local function Journal()
     return liste
 end
 
--- Quêtes à rendre en bas : le suivi affiche les quêtes dans l'ordre de la liste de suivi, et
--- AddQuestWatch ajoute en fin de liste. On retire puis remet les quêtes finies, dans leur ordre,
--- seulement si une quête en cours se trouve après une quête finie. L'ensemble des quêtes suivies
--- ne change pas, donc NoterChangements n'y voit rien.
-local function RangerARendre()
-    if not db.enBas or InCombatLockdown() or not QuestUtil.CanRemoveQuestWatch() then return end
-    local finies, vuFinie, desordre = {}, false, false
+-- Quêtes à rendre en bas : le suivi affiche les quêtes dans l'ordre de la liste de suivi.
+-- Sur WoW Forever, AddQuestWatch remet la quête EN TÊTE de liste (vu au diagnostic le 2026-12-09) :
+-- on retire puis remet les quêtes en cours, de la dernière à la première, pour qu'elles passent
+-- au-dessus des quêtes finies. Si un client ajoutait en fin de liste, l'autre sens (remettre les
+-- quêtes finies dans l'ordre) est essayé, et le sens qui marche est retenu. Seulement si une quête
+-- en cours se trouve après une quête finie. L'ensemble des quêtes suivies ne change pas, donc
+-- NoterChangements n'y voit rien.
+-- Garde-fou : si le jeu ne remet pas les quêtes en fin de liste, l'ordre reste faux et on
+-- recommencerait à chaque mise à jour du journal (le suivi bougerait sans arrêt). Plus de 3
+-- rangements à moins de 3 s d'écart : on abandonne jusqu'au /reload.
+local function QuetesFinies()
+    local finies, enCours, vuFinie, desordre = {}, {}, false, false
     for i = 1, C_QuestLog.GetNumQuestWatches() do
         local id = ns.Lisible(C_QuestLog.GetQuestIDForQuestWatchIndex(i))
         if id then
             if C_QuestLog.IsComplete(id) then
                 finies[#finies + 1] = id
                 vuFinie = true
-            elseif vuFinie then
-                desordre = true
+            else
+                enCours[#enCours + 1] = id
+                if vuFinie then desordre = true end
             end
         end
     end
+    return finies, enCours, desordre
+end
+
+local function RangerARendre()
+    if rangementEnPanne or not db.enBas or InCombatLockdown() or not QuestUtil.CanRemoveQuestWatch() then return end
+    local finies, enCours, desordre = QuetesFinies()
     if not desordre then return end
-    for _, id in ipairs(finies) do C_QuestLog.RemoveQuestWatch(id) end
-    for _, id in ipairs(finies) do C_QuestLog.AddQuestWatch(id) end
+    local maintenant = GetTime()
+    essais = maintenant - dernierEssai < 3 and essais + 1 or 1
+    dernierEssai = maintenant
+    if essais > 3 then
+        rangementEnPanne = true
+        Debug("|cffff3333l'ordre ne tient pas : rangement des quêtes à rendre arrêté jusqu'au /reload|r")
+        return
+    end
+    local noms = {}
+    for i, id in ipairs(finies) do noms[i] = Titre(id) end
+    Debug("descend les quêtes à rendre (%s) : %s", ajoutEnTete and "ajout en tête" or "ajout en fin",
+        table.concat(noms, ", "))
+    if ajoutEnTete then
+        -- Les quêtes en cours remontent au-dessus : la dernière d'abord, pour garder leur ordre.
+        for _, id in ipairs(enCours) do C_QuestLog.RemoveQuestWatch(id) end
+        for i = #enCours, 1, -1 do C_QuestLog.AddQuestWatch(enCours[i]) end
+    else
+        for _, id in ipairs(finies) do C_QuestLog.RemoveQuestWatch(id) end
+        for _, id in ipairs(finies) do C_QuestLog.AddQuestWatch(id) end
+    end
+    if select(3, QuetesFinies()) then
+        ajoutEnTete = not ajoutEnTete
+        Debug("après rangement, l'ordre est encore faux : on essaiera l'autre sens")
+    end
 end
 
 -- Ce que le joueur (ou Blizzard) a changé depuis notre dernier passage.
@@ -95,29 +144,38 @@ local function NoterChangements(actuelles, presentes)
             db.manuel[id] = true
             if not (auto[id] and maintenant - auto[id] < AUTO) then
                 db.epinglees[id], db.ecartees[id] = true, nil
+                Debug("vu : %s suivie par le joueur → épinglée", Titre(id))
+            else
+                Debug("vu : %s suivie par le jeu (acceptée ou progrès)", Titre(id))
             end
         end
     end
     for id in pairs(applique) do
         if not actuelles[id] and presentes[id] then
             db.manuel[id], db.epinglees[id], db.ecartees[id] = nil, nil, true
+            Debug("vu : %s retirée par le joueur → écartée", Titre(id))
         end
     end
 end
 
 -- Pose le suivi voulu : retraits d'abord pour libérer des places, puis ajouts dans l'ordre de
 -- priorité tant qu'il en reste. Rend true si quelque chose a changé.
-local function Poser(cible, ordre, actuelles, presentes)
+local function Poser(cible, ordre, actuelles, presentes, raisons)
     local change = false
     for id in pairs(actuelles) do
         if presentes[id] and not cible[id] then
+            Debug("retire %s (%s)", Titre(id), db.ecartees and db.ecartees[id] and "écartée" or "hors filtre")
             C_QuestLog.RemoveQuestWatch(id)
             change = true
         end
     end
     for _, id in ipairs(ordre) do
         if not actuelles[id] then
-            if C_QuestLog.GetNumQuestWatches() >= MAX then break end
+            if C_QuestLog.GetNumQuestWatches() >= MAX then
+                Debug("suivi plein (%d) : %s et les suivantes attendent", MAX, Titre(id))
+                break
+            end
+            Debug("ajoute %s (%s)", Titre(id), raisons[id] or "?")
             C_QuestLog.AddQuestWatch(id)
             change = true
         end
@@ -154,45 +212,51 @@ local function Filtrer(mode)
     local actuelles = Suivies()
     NoterChangements(actuelles, presentes)
 
-    local cible, ordre = {}, {}
-    local function Ajouter(id)
-        if not cible[id] then cible[id] = true; ordre[#ordre + 1] = id end
+    local cible, ordre, raisons = {}, {}, {}
+    local function Ajouter(id, raison)
+        if not cible[id] then cible[id] = true; ordre[#ordre + 1] = id; raisons[id] = raison end
     end
 
     if mode == "manuel" then
         -- Retour au suivi habituel.
         for _, q in ipairs(journal) do
-            if db.manuel[q.info.questID] then Ajouter(q.info.questID) end
+            if db.manuel[q.info.questID] then Ajouter(q.info.questID, "suivi habituel rendu") end
         end
-        Poser(cible, ordre, actuelles, presentes)
+        Poser(cible, ordre, actuelles, presentes, raisons)
         db.manuel, db.epinglees, db.ecartees = nil, nil, nil
         applique = nil
         return
     end
 
     local filtre = ns.Filtre(mode)
-    if not filtre then return end -- position inconnue : on attend le prochain changement de zone
+    if not filtre then -- position inconnue : on attend le prochain changement de zone
+        Debug("position inconnue : rien changé")
+        return
+    end
 
     local focus = ns.Lisible(C_SuperTrack.GetSuperTrackedQuestID())
     -- Priorité si le suivi est plein : épinglées et quête ciblée, puis celles de la zone.
     for _, q in ipairs(journal) do
         local id = q.info.questID
-        if not db.ecartees[id] and (db.epinglees[id] or id == focus) then Ajouter(id) end
+        if not db.ecartees[id] and (db.epinglees[id] or id == focus) then
+            Ajouter(id, db.epinglees[id] and "épinglée" or "quête ciblée")
+        end
     end
     local trouve = false
     for _, q in ipairs(journal) do
         local id = q.info.questID
-        if not db.ecartees[id] and filtre(q.info, q.enTete) then Ajouter(id); trouve = true end
+        local raison = not db.ecartees[id] and filtre(q.info, q.enTete)
+        if raison then Ajouter(id, raison); trouve = true end
     end
     -- Rien à faire ici : on garde le suivi habituel plutôt que de vider le suivi.
     if not trouve then
         for _, q in ipairs(journal) do
             local id = q.info.questID
-            if db.manuel[id] and not db.ecartees[id] then Ajouter(id) end
+            if db.manuel[id] and not db.ecartees[id] then Ajouter(id, "rien ici : suivi habituel") end
         end
     end
 
-    Poser(cible, ordre, actuelles, presentes)
+    Poser(cible, ordre, actuelles, presentes, raisons)
     applique = Suivies()
 end
 
@@ -228,6 +292,46 @@ end
 
 function ns.EnBas()
     return db and db.enBas
+end
+
+-- Diagnostic : surveille aussi l'ordre du suivi, qu'il change par SurPlace ou par le jeu.
+local surveillance, dernierOrdre
+local function Ordre()
+    local ids = {}
+    for i = 1, C_QuestLog.GetNumQuestWatches() do
+        ids[#ids + 1] = tostring(ns.Lisible(C_QuestLog.GetQuestIDForQuestWatchIndex(i)) or "?")
+    end
+    return table.concat(ids, " ")
+end
+
+local function Surveiller()
+    local ordre = Ordre()
+    if ordre == dernierOrdre then return end
+    local noms = {}
+    for i = 1, C_QuestLog.GetNumQuestWatches() do
+        local id = ns.Lisible(C_QuestLog.GetQuestIDForQuestWatchIndex(i))
+        local titre = id and (ns.Lisible(C_QuestLog.GetTitleForQuestID(id)) or "?"):sub(1, 18) or "?"
+        -- À rendre : en vert.
+        noms[i] = id and C_QuestLog.IsComplete(id) and "|cff40ff40" .. titre .. "|r" or titre
+    end
+    Debug("ordre du suivi : %s", table.concat(noms, " | "))
+    dernierOrdre = ordre
+end
+
+local function DemarrerSurveillance()
+    if surveillance then surveillance:Cancel(); surveillance = nil end
+    if not db.debug then return end
+    dernierOrdre = nil
+    Surveiller()
+    surveillance = C_Timer.NewTicker(0.5, Surveiller)
+end
+
+function ns.BasculerDebug()
+    db.debug = not db.debug or nil
+    rangementEnPanne, essais = false, 0
+    DemarrerSurveillance()
+    ns.Dire(db.debug and "diagnostic activé : ajouts, retraits et ordre du suivi dans le chat "
+        .. "(/surplace debug pour arrêter)." or "diagnostic arrêté.")
 end
 
 function ns.BasculerEnBas()
@@ -269,6 +373,7 @@ evenements:SetScript("OnEvent", function(_, event, ...)
     if not db then return end
 
     if event == "PLAYER_ENTERING_WORLD" then
+        if not enMonde and not surveillance then DemarrerSurveillance() end
         enMonde = true
         SuivreInstance()
         if ns.AttacherBouton then ns.AttacherBouton() end

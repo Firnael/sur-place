@@ -41,6 +41,7 @@ ln -sfn ~/git/perso/wow-addons/sur-place/SurPlace "/Applications/World of Warcra
 |---|---|
 | `/surplace` | Ouvre le menu |
 | `/surplace manuel`, `/surplace ici` | Choisit le mode |
+| `/surplace debug` | Diagnostic : écrit dans le chat chaque quête ajoutée, retirée ou déplacée, avec la raison, et l'ordre du suivi quand il change. Reste actif après un `/reload` ; la même commande l'arrête |
 
 Le même menu s'ouvre depuis le bouton posé dans l'en-tête du suivi des quêtes et depuis les
 réglages de la carte des quêtes. Un raccourci « Filtre suivant » (Échap > Options > Raccourcis >
