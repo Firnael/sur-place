@@ -37,12 +37,6 @@ local function Remplir(_, racine)
         GameTooltip_SetTitle(infobulle, "Quêtes à rendre en bas")
         GameTooltip_AddNormalLine(infobulle, "Descend les quêtes terminées sous celles en cours.")
     end)
-    local proches = racine:CreateCheckbox("Les plus proches en haut", ns.Proches, ns.BasculerProches)
-    proches:SetTooltip(function(infobulle)
-        GameTooltip_SetTitle(infobulle, "Les plus proches en haut")
-        GameTooltip_AddNormalLine(infobulle, "Remonte les quêtes les plus proches dans le suivi, "
-            .. "à chaque changement de zone et quand vous entrez dans une zone d'objectif.")
-    end)
 end
 
 local function OuvrirMenu(ancre)

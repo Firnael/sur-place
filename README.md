@@ -21,8 +21,6 @@ se chevauchent dans le suivi ni d'objet de quête bloqué en combat.
   hors de la zone, une quête retirée à la main n'est plus rajoutée. Si rien ne correspond, votre
   suivi habituel reste affiché plutôt qu'un suivi vide.
 - **Quêtes à rendre en bas** (option) : les quêtes terminées descendent sous celles en cours.
-- **Les plus proches en haut** (option) : le tri par proximité du jeu, relancé à chaque
-  changement de zone ou de sous-zone et en entrant dans une zone d'objectif.
 - Rien ne change en combat : les changements attendent la fin du combat.
 - Interface en français.
 

@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: |cff7fbf3fSur|rPlace
 ## Author: Audron
-## Version: 0.3.0
+## Version: 0.4.0
 ## Notes: Filters the quest tracker by the zone you are in. /surplace
 ## Notes-frFR: Filtre le suivi des quêtes selon la zone où vous êtes. /surplace
 ## Category: Quests

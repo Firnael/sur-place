@@ -8,7 +8,6 @@
        mode       "manuel" ou "ici" ("ici" choisi d'office en entrant dans une instance)
        instance   le joueur était en instance au dernier passage (pour voir l'entrée, même
                   après une déconnexion)
-       proches    trier le suivi par proximité (C_QuestLog.SortQuestWatches, le tri de Blizzard)
        enBas      descendre les quêtes à rendre en bas du suivi
        manuel     tant qu'un filtre est actif : le suivi choisi par le joueur, rendu au retour
                   en mode manuel (sa présence veut dire « à rendre au joueur »)
@@ -24,7 +23,7 @@ local AUTO = 5             -- secondes pendant lesquelles un ajout de Blizzard r
 
 local db
 local enMonde = false
-local prevu, triPrevu, triEnAttente = false, false, false
+local prevu = false
 local applique             -- quêtes que SurPlace a laissées suivies à son dernier passage
 local auto = {}            -- [questID] = GetTime() d'une quête acceptée ou qui progresse
 
@@ -85,21 +84,6 @@ local function RangerARendre()
     if not desordre then return end
     for _, id in ipairs(finies) do C_QuestLog.RemoveQuestWatch(id) end
     for _, id in ipairs(finies) do C_QuestLog.AddQuestWatch(id) end
-end
-
-local function Trier()
-    triPrevu = false
-    if not db.proches then return end
-    if InCombatLockdown() then triEnAttente = true return end
-    triEnAttente = false
-    C_QuestLog.SortQuestWatches()
-    RangerARendre()
-end
-
-local function PrevoirTri()
-    if triPrevu or not db or not db.proches then return end
-    triPrevu = true
-    C_Timer.After(1, Trier)
 end
 
 -- Ce que le joueur (ou Blizzard) a changé depuis notre dernier passage.
@@ -183,7 +167,6 @@ local function Filtrer(mode)
         Poser(cible, ordre, actuelles, presentes)
         db.manuel, db.epinglees, db.ecartees = nil, nil, nil
         applique = nil
-        PrevoirTri()
         return
     end
 
@@ -209,9 +192,8 @@ local function Filtrer(mode)
         end
     end
 
-    local change = Poser(cible, ordre, actuelles, presentes)
+    Poser(cible, ordre, actuelles, presentes)
     applique = Suivies()
-    if change then PrevoirTri() end
 end
 
 local function AFaire()
@@ -253,15 +235,6 @@ function ns.BasculerEnBas()
     ns.Prevoir()
 end
 
-function ns.Proches()
-    return db and db.proches
-end
-
-function ns.BasculerProches()
-    db.proches = not db.proches
-    if db.proches then PrevoirTri() end
-end
-
 local function Oublier(id)
     if not id then return end
     auto[id] = nil
@@ -276,7 +249,7 @@ local function Initialiser()
     -- v0.2.0 avait aussi "journal" et "donjon", fondus dans "ici".
     if db.mode == "journal" or db.mode == "donjon" then db.mode = "ici" end
     if db.mode ~= "ici" then db.mode = "manuel" end
-    if db.proches == nil then db.proches = true end
+    db.proches = nil -- tri par proximité retiré en 0.4.0 : l'ordre bougeait sans arrêt
     db.donjon = nil -- ancienne case à cocher, jamais publiée
     if db.enBas == nil then db.enBas = true end
     db.restaurer = nil -- v0.1.0 : remplacé par la présence de db.manuel
@@ -310,17 +283,11 @@ evenements:SetScript("OnEvent", function(_, event, ...)
         if id then auto[id] = GetTime() end
     elseif event == "QUEST_REMOVED" then
         Oublier(ns.Lisible((...)))
-    elseif event == "PLAYER_REGEN_ENABLED" then
-        if triEnAttente then PrevoirTri() end
-    elseif event == "PLAYER_INSIDE_QUEST_BLOB_STATE_CHANGED" then
-        PrevoirTri()
-        return
     end
     if event == "ZONE_CHANGED_NEW_AREA" then
         SuivreInstance()
         if ns.MajBouton then ns.MajBouton() end
     end
-    if event == "ZONE_CHANGED" or event == "ZONE_CHANGED_INDOORS" then PrevoirTri() end
     ns.Prevoir()
 end)
 
@@ -329,7 +296,6 @@ for _, event in ipairs({
     "ZONE_CHANGED", "ZONE_CHANGED_INDOORS", "ZONE_CHANGED_NEW_AREA",
     "QUEST_LOG_UPDATE", "QUEST_POI_UPDATE", "QUEST_WATCH_LIST_CHANGED", "QUEST_WATCH_UPDATE",
     "QUEST_ACCEPTED", "QUEST_REMOVED", "SUPER_TRACKING_CHANGED",
-    "PLAYER_INSIDE_QUEST_BLOB_STATE_CHANGED",
 }) do
     evenements:RegisterEvent(event)
 end
